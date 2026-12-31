@@ -1,0 +1,30 @@
+name: Bug report
+description: Report reproducible incorrect behavior in Spanvisor
+title: "bug: "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Spanvisor version or commit
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Rust version and operating system / target
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Rust reproduction
+      description: Use synthetic input. Never attach private archives, secrets or sensitive logs.
+      render: rust
+    validations:
+      required: true

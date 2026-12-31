@@ -1,0 +1,33 @@
+name: KArchiver interoperability (explicit revision)
+on:
+  workflow_dispatch:
+    inputs:
+      karchiver_commit:
+        description: "Full Git commit SHA of the reviewed KArchiver dev revision"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  scanner:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Fetch the explicit upstream commit
+        env:
+          KA_COMMIT: ${{ inputs.karchiver_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$KA_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git init "$RUNNER_TEMP/karchiver"
+          git -C "$RUNNER_TEMP/karchiver" fetch --no-tags --depth=1 https://github.com/sysrv64/KArchiver.git "$KA_COMMIT"
+          test "$(git -C "$RUNNER_TEMP/karchiver" rev-parse FETCH_HEAD)" = "$KA_COMMIT"
+      - name: Exercise actual upstream Rust scanner and archive fixtures
+        env:
+          KA_COMMIT: ${{ inputs.karchiver_commit }}
+          SPANVISOR_TEST_ARCHIVES: "1"
+        run: bash scripts/karchiver.sh "$RUNNER_TEMP/karchiver" "$KA_COMMIT"
