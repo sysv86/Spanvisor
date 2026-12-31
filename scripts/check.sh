@@ -11,6 +11,7 @@ cargo test --offline --locked
 cargo test --release --offline --locked
 cargo run --offline --locked --example pass
 cargo run --offline --locked --example parallel
+printf 'abcdefghijklmnop' | cargo run --locked --offline --example stream_preview -- 16
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo doc --locked --offline --no-deps
 if [ "${1:-}" = "--core" ]; then exit 0; fi

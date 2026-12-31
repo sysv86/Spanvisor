@@ -1,49 +1,65 @@
 # Spanvisor
 
-A Rust library for bounded, passive sharing of byte ranges from an existing decoded stream.
+[![crates.io](https://img.shields.io/crates/v/spanvisor)](https://crates.io/crates/spanvisor) [![docs.rs](https://img.shields.io/docsrs/spanvisor)](https://docs.rs/spanvisor) [![CI](https://github.com/sysv86/Spanvisor/actions/workflows/check.yml/badge.svg)](https://github.com/sysv86/Spanvisor/actions/workflows/check.yml)
 
-The host fixes its read goal and authorizes requests before decoding. Spanvisor captures only the union of requested ranges, never asks a source to read more, and delivers each consumer only its authorized windows. Consumers process completed views concurrently without re-decoding or copying the underlying byte buffers. A shared payload budget bounds opted-in captures across concurrent passes; `CaptureReader` integrates preview and full verification loops.
+Bounded, passive sharing of byte ranges from an existing decoded stream. Useful for archive previews, search, metadata inspection, verification, and applications processing local or network-provided data.
 
-**0.2.0-beta.1** · Apache-2.0 · Rust 1.88+ (developed on 1.101) · Edition 2024 · Standard library only · No unsafe code.
+Spanvisor captures only authorized windows from a host-defined primary read, without requesting additional decoder work. Completed views support bounded parallel processing; a shared budget limits capture payload across passes.
 
-## Use
+**0.2.0-beta.1** · Apache-2.0 · Rust 1.88+ (developed on 1.101) · Edition 2024 · No runtime dependencies or unsafe code.
+
+## Install
+
+```sh
+cargo add spanvisor@=0.2.0-beta.1
+```
 
 ```toml
 [dependencies]
 spanvisor = "=0.2.0-beta.1"
 ```
 
-For an unpublished checkout, replace the version dependency with a local path. Example:
+## Quick example
 
 ```rust
-use spanvisor::{Error, Goal, Limits, Need, Plan, Verdict};
+use spanvisor::{CaptureReader, Goal, Limits, Need, Plan};
+use std::io::Read;
 
-fn main() -> Result<(), Error> {
-    let mut plan = Plan::new(7, 12, Goal::Prefix(8), Limits::default())?;
-    plan.member(23, 4..12)?;
-    let permit = plan.grant(23, 0..4, Need::Preview)?;
-    let ticket = plan.request(&[permit.window(1..3)?])?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut plan = Plan::new(1, 6, Goal::Prefix(6), Limits::default())?;
+    plan.member(0, 0..6)?;
+    let grant = plan.grant(0, 0..2, Need::Preview)?;
+    let ticket = plan.request(&[grant.window(0..2)?])?;
 
-    let mut tap = plan.begin()?;
-    tap.push(7, 0, b"----AB")?;
-    tap.push(7, 6, b"CD")?;
-    let delivery = tap.finish(7, Verdict::Unchecked)?;
-    assert_eq!(delivery.open(ticket)?[0], b"BC");
+    // Replace this input with the host's file or decoded response reader.
+    let mut reader = CaptureReader::new(&b"abcdef"[..], plan, 1);
+    let mut primary = [0; 6];
+    reader.read_exact(&mut primary)?;
+    let delivery = reader.finish_preview(1)?;
+    assert_eq!(delivery.open(ticket)?[0], b"ab");
     Ok(())
 }
 ```
 
-See the [guide](docs/guide.md), [API documentation](https://docs.rs/spanvisor), [security model](docs/security.md), [parallel processing](docs/parallel.md), [shared budgets and checked passes](docs/checked.md), [wiki](wiki/Home.md), [release policy](docs/releases.md), and [validation](docs/validation.md). The `.crate` is the library, not an archive decoder, Android bridge, or standalone application.
-
-## Develop
+## Run examples from source
 
 ```sh
-cargo test --locked --offline
-cargo run --example pass --locked --offline
-cargo run --example parallel --locked --offline
-cargo doc --no-deps --offline
+git clone https://github.com/sysv86/Spanvisor.git
+cd Spanvisor
+cargo run --example pass
+cargo run --example parallel
+curl --fail --silent --show-error --max-time 15 https://example.com/ \
+  | cargo run --example stream_preview -- 64
 ```
 
-Core checks work without network access once the toolchain is installed. Optional lab examples demonstrate concurrent format, image dimension, text encoding, and integrity-protected range probes. They have separate dependencies and are not part of the published crate. See [CONTRIBUTING.md](CONTRIBUTING.md) for full checks and interoperability testing.
+The stream example also accepts a local file through stdin. See [Getting started](https://github.com/sysv86/Spanvisor/blob/main/docs/usage.md) for real reader integration and network limitations.
 
-The host owns the source, validated member map, authorization and integrity check. The library cannot authenticate the source or replace archive extraction security. This beta does not promise a stable API or production performance on any specific device.
+## Documentation
+
+- [API reference](https://docs.rs/spanvisor)
+- [Integration guide](https://github.com/sysv86/Spanvisor/blob/main/docs/guide.md)
+- [Parallel processing](https://github.com/sysv86/Spanvisor/blob/main/docs/parallel.md) · [Shared budgets and checked passes](https://github.com/sysv86/Spanvisor/blob/main/docs/checked.md)
+- [Security model](https://github.com/sysv86/Spanvisor/blob/main/docs/security.md) · [Validation](https://github.com/sysv86/Spanvisor/blob/main/docs/validation.md)
+- [Contributing](https://github.com/sysv86/Spanvisor/blob/main/CONTRIBUTING.md) · [Wiki](https://github.com/sysv86/Spanvisor/tree/main/wiki) · [Release policy](https://github.com/sysv86/Spanvisor/blob/main/docs/releases.md)
+
+The host owns source access, member mapping, cancellation, decoding and integrity checks. Spanvisor is not a decoder, network client or process sandbox. This is a beta; production performance and a stable API are not promised.

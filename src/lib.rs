@@ -29,7 +29,7 @@
 //! without issuing any new source read.
 //!
 //! # Guides
-//! See [parallel processing](guides::parallel) and
+//! See [Getting started](guides::usage), [parallel processing](guides::parallel) and
 //! [shared budgets and checked passes](guides::checked) for runnable examples.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -230,4 +230,6 @@ pub mod guides {
     pub mod parallel {}
     #[doc = include_str!("../docs/checked.md")]
     pub mod checked {}
+    #[doc = include_str!("../docs/usage.md")]
+    pub mod usage {}
 }

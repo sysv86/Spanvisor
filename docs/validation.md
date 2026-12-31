@@ -8,11 +8,12 @@ published library package.
 | Check | Result |
 | --- | --- |
 | Core tests (14 contracts, 6 quota tests, 7 parallel, 15 reader) | 42 passed |
-| Rustdoc examples | 6 passed |
+| Rustdoc examples | 7 passed |
 | Deterministic differential range cases | 2,048, part of the contract tests |
 | Lab: compressed fixtures, quota refusal, native/serial equivalence | 10 passed |
 | Exact KArchiver Scanner + ZIP/TAR.GZ host suite | 28 passed (17 upstream, 11 integration cases) |
 | Python release version policy tests | 5 passed |
+| Local and HTTPS stream examples | primary 64 bytes, only 16 retained; short input refused |
 | Minimum Rust 1.88.0 | core suite and Rustdoc passed |
 | Formatting, Clippy and local Rustdoc | passed |
 | Core on Android aarch64, Android x86_64, and wasm32 | cross-built |

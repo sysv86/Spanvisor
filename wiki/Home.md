@@ -2,6 +2,7 @@
 
 Documentation is versioned with the source so a tag and its API guide stay in sync. A GitHub wiki may mirror these pages, but this directory is canonical.
 
+- [Getting started](../docs/usage.md): install and run local or network stream examples.
 - [Integration guide](../docs/guide.md): plan, capture and delivery lifecycle.
 - [Parallel processing](../docs/parallel.md): scoped workers and batch outcomes.
 - [Security model](../docs/security.md): trust boundary and resource accounting.
