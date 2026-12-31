@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'">
+<title>Spanvisor · Read laboratory</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#101514;--card:#1b2422;--line:#35413d;--ink:#eef5ef;--muted:#a4b5ae;--accent:#c0f695;--warm:#ffca8d}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:32px 24px 60px}
+nav,.line,.row,.controls,.tabs,.kpis{display:flex;align-items:center;gap:12px}
+nav,.line,.row,.controls{justify-content:space-between}
+nav{padding-bottom:30px}
+.brand{display:flex;gap:12px;align-items:center;font-size:23px;letter-spacing:-.8px;font-weight:650}
+small,.sub,summary,footer{color:var(--muted);font-size:13px}
+.status{display:flex;gap:8px;align-items:center;font:12px ui-monospace,monospace;letter-spacing:.04em}
+.status:before{display:block;content:"";background:var(--accent);width:8px;height:8px;border-radius:50%}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.1;font-weight:550;letter-spacing:-.045em;margin:0 0 15px}
+p{color:var(--muted);max-width:680px;margin:0 0 24px}
+h2{font-size:17px;font-weight:600;margin:0;letter-spacing:-.02em}
+section{background:var(--card);border-radius:26px;padding:24px;margin-bottom:12px}
+.controls{flex-wrap:wrap}
+button,select{color:var(--ink);font:inherit;font-size:14px;font-weight:550;cursor:pointer;background:#303b37;border:0;padding:12px 16px;border-radius:20px;transition:background .15s}
+button:hover{background:#414f49}
+button[aria-pressed=true]{background:var(--accent);color:#193015}
+button[aria-pressed=true][data-mode="2"]{background:#ffb5a5;color:#591d13}
+.tabs{gap:4px;flex-wrap:wrap}
+label{display:flex;align-items:center;gap:10px;font-size:14px}
+.track{height:11px;background:#3a4643;overflow:hidden;border-radius:12px}
+#fill{width:0;height:100%;background:var(--accent)}
+#slider{margin:0;height:28px;width:100%;accent-color:var(--accent);cursor:pointer;display:block}
+#slider:disabled{cursor:auto}
+.scale{display:flex;justify-content:space-between;margin-top:4px}
+hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.kpis{align-items:stretch;gap:0}
+.kpis>div{flex:1;display:grid;align-content:start}
+.kpis>div+div{padding-left:20px;border-left:1px solid var(--line)}
+strong{font-size:28px;letter-spacing:-.04em;font-weight:550;font-variant-numeric:tabular-nums}
+.row{border-top:1px solid var(--line);padding:15px 0}
+.row:last-child{padding-bottom:0}
+.row:first-of-type{margin-top:14px}
+.row div{display:grid;gap:2px}
+output{color:var(--accent);font:15px/1.35 ui-monospace,monospace;text-align:right;font-variant-numeric:tabular-nums}
+output.wait{color:var(--warm)}
+output.fail,#note.fail{color:#ffb5a5}
+#note{color:var(--muted);font-size:14px;margin-top:14px}
+footer{padding:10px 6px}
+summary{cursor:pointer;margin-top:14px}
+pre{white-space:pre-wrap;word-break:break-word;font-size:11px}
+@media(max-width:620px){
+ main{padding:22px 12px 32px}section{padding:18px 15px;border-radius:22px}nav,h1,p{margin-left:5px;margin-right:5px}
+ .tabs{display:grid;grid-template-columns:1fr 1fr;width:100%}button,select{font-size:13px;padding:12px 10px}label{justify-content:space-between;width:100%}
+ select{min-width:100px}strong{font-size:21px}.kpis>div+div{padding-left:10px}.kpis>div{padding-right:4px}
+ .kpis small{font-size:11px}.row{gap:6px;font-size:14px}.row small{font-size:11px}output{font-size:12px;max-width:44%;overflow-wrap:anywhere}.status{font-size:10px}
+}
+</style>
+<main>
+<nav><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M6 9H30M6 18H30M6 27H30" stroke="#647971" stroke-width="5" stroke-linecap="round"/><path d="M6 9H15M14 18H25M23 27H30" stroke="#c0f695" stroke-width="5" stroke-linecap="round"/></svg>Spanvisor</div><small class="status" id="state">WebAssembly</small></nav>
+<h1>One archive pass</h1>
+<p>Choose how much the primary task reads. See which ranges four consumers receive without any extra decoding.</p>
+<section>
+<div class="controls">
+<div class="tabs" aria-label="Primary task">
+<button data-mode="0" data-end="576">Header</button>
+<button data-mode="0" data-end="20224">Note prefix</button>
+<button data-mode="1">Verify CRC</button>
+<button data-mode="2">CRC failure</button>
+</div>
+<label>Buffer limit<select id="cap"><option>32</option><option>64</option><option>320</option><option selected>512</option></select></label>
+</div>
+<hr>
+<div class="line"><h2>sample.tar.gz</h2><small id="progress"></small></div>
+<input type="range" id="slider" min="0" max="22528" step="1" value="20224" aria-label="Decoded prefix length">
+<div class="scale"><small>0 B</small><small>22 528 B</small></div>
+<hr>
+<div class="kpis" aria-live="polite">
+<div><small>Decoded</small><strong id="decoded">—</strong></div>
+<div><small>Retained</small><strong id="stored">—</strong></div>
+<div><small>Disclosed</small><strong id="given">—</strong></div>
+</div>
+<div id="note" role="status">Loading local module…</div>
+</section>
+<section><h2>File requests</h2>
+<div class="row"><div>File type<small>cover.bmp · file-format · 32 B</small></div><output id="kind"></output></div>
+<div class="row"><div>Image dimensions<small>cover.bmp · imagesize · 64 B</small></div><output id="size"></output></div>
+<div class="row"><div>Likely encoding<small>memo.txt · chardetng · 256 B</small></div><output id="charset"></output></div>
+<div class="row"><div>Start and end together<small>end.txt · after verification · 5 + 8 B</small></div><output id="ends"></output></div>
+</section>
+<footer>This demo runs locally over an embedded TAR.GZ. Each run reads the fixture anew. Counters refer to decoded bytes; disclosed bytes count overlaps again. CRC checks integrity, not authenticity. Browser WebAssembly runs consumers sequentially.
+<details><summary>Components and licenses</summary><pre>@@LICENSES@@</pre></details></footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), slider=el('slider'), cap=el('cap');
+const buttons=[...document.querySelectorAll('button')];
+let mode=0, wasm;
+const number=n=>Number(n).toLocaleString('en-US')+' B';
+function show(id,value) {
+ const item=el(id), by=/WouldExtend.*?([0-9]+)/.exec(value);
+ const waiting=by||value==='WouldCheck'||value.startsWith('Limit');
+ item.className=waiting?'wait':value==='Withheld'?'fail':'';
+ item.textContent=by?'Need '+number(by[1]):value==='WouldCheck'?'Check required':value.startsWith('Limit')?'Buffer limit':value==='true'?'Matched':value;
+}
+function render() {
+ const end=mode===0?Number(slider.value):22528;
+ const n=wasm.spanvisor_demo(end,Number(cap.value),mode);
+ const result=new TextDecoder().decode(Uint8Array.from({length:n},(_,i)=>wasm.spanvisor_result_byte(i)));
+ buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.mode===mode&&(mode!==0||+b.dataset.end===end))));
+ slider.disabled=mode!==0;
+ el('progress').textContent=mode===0?'Prefix · '+number(end):'Entire stream';
+ const failed=result==='failed';
+ el('note').className=failed?'fail':'';
+ const [read,stored,given,calls,regions,kind,size,charset,ends,verdict]=result.split('|');
+ for(const [id,v] of Object.entries({kind,size,charset,ends})) show(id,failed?'Withheld':v);
+ el('decoded').textContent=failed?'—':number(read);
+ el('stored').textContent=failed?'—':number(stored);
+ el('given').textContent=failed?'0 B':number(given);
+ el('note').textContent=failed?'The checksum failed. All results were withheld.':
+   'Read calls '+calls+' · retained regions '+regions+' · '+(verdict==='Passed'?'CRC verified':'CRC not verified');
+}
+(async()=>{
+ const bytes=Uint8Array.from(atob('@@MODULE@@'),c=>c.charCodeAt(0));
+ wasm=(await WebAssembly.instantiate(bytes,{})).instance.exports;
+ el('state').textContent='Rust / WASM';
+ buttons.forEach(b=>b.onclick=()=>{mode=+b.dataset.mode;slider.value=b.dataset.end||22528;render()});
+ cap.onchange=render; slider.oninput=render;
+ for (const option of cap.options) {option.value=option.text; option.text=option.value+' B';}
+ render();
+})().catch(()=>{el('state').textContent='WASM unavailable';el('note').textContent='Open the file in a browser with WebAssembly support.'});
+</script>
+</html>
