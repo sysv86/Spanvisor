@@ -1,9 +1,9 @@
-//! Opt-in preview adapter for an existing, host-authorized pull-based decode loop.
+//! Opt-in capture adapter for an existing, host-authorized pull-based decode loop.
 //!
 //! The host owns the reader, policy, source revision, and successful-stop
 //! decision. No archive paths or additional reader calls are introduced.
 
-use crate::{Delivery, Error, Plan, Tap};
+use crate::{Budget, BudgetedBeginError, CaptureBudget, Delivery, Error, Plan, Tap, Verdict};
 use std::fmt;
 use std::io::{self, IoSliceMut, Read};
 
@@ -14,7 +14,7 @@ pub enum CaptureError {
     Observer(Error),
     /// The underlying reader returned an error.
     ReadFailed,
-    /// The reader reached EOF before the declared primary prefix.
+    /// The reader reached EOF before the declared pass extent.
     UnexpectedEof,
     /// The observed byte count exceeded the coordinate representation.
     LengthOverflow,
@@ -25,7 +25,7 @@ pub enum CaptureError {
 
 impl fmt::Display for CaptureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Spanvisor preview capture: {self:?}")
+        write!(f, "Spanvisor capture: {self:?}")
     }
 }
 
@@ -40,12 +40,13 @@ impl std::error::Error for CaptureError {
 
 /// Transparently observes reads already requested by the host.
 ///
-/// This adapter is for successful, unchecked prefix previews only. Each
-/// `read` or `read_vectored` call delegates to the host-supplied reader
+/// Each `read` or `read_vectored` call delegates to the host-supplied reader
 /// exactly once. Other `Read` helpers use the standard trait defaults.
 /// Capture failure never alters the underlying read result.
 /// The trusted host must retain its existing source, cancellation and archive
-/// safety checks and call [Self::finish_preview] only on a confirmed success.
+/// safety checks. Settle a normal prefix preview with [Self::finish_preview].
+/// For a full integrity pass, settle with [Self::finish_checked] using the
+/// outcome of the decoder or verifier already used by the host.
 ///
 /// ```
 /// use spanvisor::{CaptureReader, Goal, Limits, Need, Plan};
@@ -79,7 +80,31 @@ impl<R: Read> CaptureReader<R> {
     /// disables capture without failing the primary operation.
     pub fn new(reader: R, plan: Plan, revision: u64) -> Self {
         let expected_prefix = plan.cost().decoded;
-        let (capture, failure) = match plan.begin() {
+        Self::from_capture(reader, revision, expected_prefix, plan.begin())
+    }
+
+    /// Like [`Self::new`], but reserve the plan's retained bytes against a
+    /// shared budget before allocating the buffer. If the budget refuses the
+    /// reservation, primary reads still work and finishing returns
+    /// `CaptureError::Observer(Error::Limit(Budget::Retained))`.
+    /// Use [`Plan::begin_with_budget`] directly if the host needs admission
+    /// details before it starts reading.
+    pub fn new_with_budget(reader: R, plan: Plan, revision: u64, budget: &CaptureBudget) -> Self {
+        let expected_prefix = plan.cost().decoded;
+        let capture = plan.begin_with_budget(budget).map_err(|error| match error {
+            BudgetedBeginError::Capacity { .. } => Error::Limit(Budget::Retained),
+            BudgetedBeginError::Capture(error) => error,
+        });
+        Self::from_capture(reader, revision, expected_prefix, capture)
+    }
+
+    fn from_capture(
+        reader: R,
+        revision: u64,
+        expected_prefix: u64,
+        capture: Result<Tap, Error>,
+    ) -> Self {
+        let (capture, failure) = match capture {
             Ok(tap) => (Some(tap), None),
             Err(error) => (None, Some(CaptureError::Observer(error))),
         };
@@ -97,15 +122,42 @@ impl<R: Read> CaptureReader<R> {
     ///
     /// On cancellation, primary error, or invalid source, drop this adapter
     /// instead. A successful prefix preview is never an integrity assertion.
-    /// A truncated reader cannot produce any delivery.
+    /// Observing an unexpected EOF invalidates capture. An intentional early
+    /// stop need not read to EOF and does not prove the entire input is valid.
     pub fn finish_preview(self, current_revision: u64) -> Result<Delivery, CaptureError> {
+        self.into_tap()?
+            .stop_preview(current_revision)
+            .map_err(CaptureError::Observer)
+    }
+
+    /// Release views from a [`crate::Goal::Check`] plan only after the host's
+    /// existing verification of this exact stream has passed.
+    ///
+    /// Reading the declared extent, or reaching EOF, is *not* verification.
+    /// If the decoder verifies its trailer only on an EOF read, complete that
+    /// read as part of the primary job before passing [`Verdict::Passed`].
+    /// This method never reads, probes the trailer, or calculates a checksum.
+    /// Unchecked or failed verdicts, changes of revision, read errors and
+    /// mismatches with the planned extent all withhold the entire delivery.
+    /// On cancellation, drop this adapter.
+    pub fn finish_checked(
+        self,
+        current_revision: u64,
+        verdict: Verdict,
+    ) -> Result<Delivery, CaptureError> {
+        let tap = self.into_tap()?;
+        if verdict != Verdict::Passed {
+            return Err(CaptureError::Observer(Error::Integrity));
+        }
+        tap.finish(current_revision, verdict)
+            .map_err(CaptureError::Observer)
+    }
+
+    fn into_tap(self) -> Result<Tap, CaptureError> {
         if let Some(error) = self.failure {
             return Err(error);
         }
-        self.capture
-            .ok_or(CaptureError::Observer(Error::Aborted))?
-            .stop_preview(current_revision)
-            .map_err(CaptureError::Observer)
+        self.capture.ok_or(CaptureError::Observer(Error::Aborted))
     }
 
     fn invalidate(&mut self, error: CaptureError) {

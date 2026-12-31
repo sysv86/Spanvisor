@@ -29,17 +29,20 @@
 //! without issuing any new source read.
 //!
 //! # Guides
-//! See [parallel processing](guides::parallel) for a second runnable example.
+//! See [parallel processing](guides::parallel) and
+//! [shared budgets and checked passes](guides::checked) for runnable examples.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 use std::ops::Range;
 use std::sync::Arc;
 
+mod budget;
 mod parallel;
 mod plan;
 mod reader;
 mod tap;
+pub use budget::{BudgetedBeginError, CaptureBudget};
 pub use parallel::{ParallelError, ParallelJobError, ParallelLimits};
 pub use plan::Plan;
 pub use reader::{CaptureError, CaptureReader};
@@ -225,4 +228,6 @@ pub struct Ticket {
 pub mod guides {
     #[doc = include_str!("../docs/parallel.md")]
     pub mod parallel {}
+    #[doc = include_str!("../docs/checked.md")]
+    pub mod checked {}
 }

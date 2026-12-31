@@ -1,4 +1,5 @@
 use super::{Budget, Cost, Error, Goal, Grant, Limits, Need, Session, Tap, Ticket, Window};
+use super::{BudgetedBeginError, CaptureBudget};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -163,12 +164,26 @@ impl Plan {
 
     /// Freeze admissions, discard the directory and allocate capture storage.
     pub fn begin(self) -> Result<Tap, Error> {
+        self.start(None)
+    }
+
+    /// Reserve this plan's unique captured bytes against a shared host limit
+    /// before allocating the payload. A refusal performs no source I/O.
+    /// The reservation is released when the tap or resulting delivery is dropped.
+    pub fn begin_with_budget(self, budget: &CaptureBudget) -> Result<Tap, BudgetedBeginError> {
+        let reservation = budget.reserve(self.cost.retained)?;
+        self.start(Some(reservation))
+            .map_err(BudgetedBeginError::Capture)
+    }
+
+    fn start(self, reservation: Option<crate::budget::Reservation>) -> Result<Tap, Error> {
         Tap::new(
             self.session,
             self.revision,
             self.goal,
             self.cost,
             self.regions,
+            reservation,
         )
     }
 }

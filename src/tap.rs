@@ -1,3 +1,4 @@
+use super::budget::Reservation;
 use super::{Cost, Error, Goal, Session, Ticket, Verdict};
 use std::ops::Range;
 use std::sync::Arc;
@@ -19,6 +20,8 @@ pub struct Tap {
     position: u64,
     bytes: Vec<u8>,
     aborted: bool,
+    // Drop after the capture buffer.
+    reservation: Option<Reservation>,
 }
 
 impl Tap {
@@ -28,6 +31,7 @@ impl Tap {
         goal: Goal,
         cost: Cost,
         spans: Vec<Range<u64>>,
+        reservation: Option<Reservation>,
     ) -> Result<Self, Error> {
         let mut bytes = Vec::new();
         bytes
@@ -54,6 +58,7 @@ impl Tap {
             position: 0,
             bytes,
             aborted: false,
+            reservation,
         })
     }
 
@@ -127,6 +132,7 @@ impl Tap {
             verdict,
             regions: self.regions,
             bytes: self.bytes,
+            _reservation: self.reservation,
         })
     }
 }
@@ -138,6 +144,8 @@ pub struct Delivery {
     verdict: Verdict,
     regions: Vec<Region>,
     bytes: Vec<u8>,
+    // Early previews keep the original allocation, so keep the full reservation.
+    _reservation: Option<Reservation>,
 }
 
 impl Delivery {

@@ -22,7 +22,7 @@ A checked grant is not evidence of an authentication mechanism: the application 
 
 For a host-owned `std::io::Read` loop, `CaptureReader` wraps the existing reader and plan. For scalar and vectored reads, the wrapper observes the bytes already returned by the underlying reader; it does not open a file, prefetch, resize the read window, retry or require additional underlying calls. Capture failure does not change the primary reader's result. Other standard `Read` helpers use the trait defaults, not specialized implementations of the wrapped reader. The host still decides when to read, stop, or drop the adapter.
 
-The adapter supports prefix previews, not an integrity verdict. Call `finish_preview` only after a valid successful primary stop. The result requires the same source revision; a read error or unexpected EOF invalidates optional capture. Use raw `Plan`/`Tap` for a checked pass with explicit host verification.
+The adapter supports both prefix previews and host-verified full passes. Call `finish_preview` only after a valid successful primary stop; call `finish_checked` only for an exact `Goal::Check` pass with the existing host verification outcome. The result requires the same source revision; a read error or unexpected EOF invalidates optional capture. See [shared budgets and checked passes](checked.md).
 
 ## Interoperability
 
