@@ -2,6 +2,7 @@
 
 use super::*;
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use spanvisor::{Budget, CaptureBudget};
 use std::io::Write;
 use tar::{Archive, Builder, Header};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -32,11 +33,18 @@ struct Scan {
     source_position: u64,
 }
 
-/// Same Scanner used for both paths. Only the optional view broker differs.
-fn read_member(reader: impl Read, data: &[u8], enabled: bool, needle: &str) -> Scan {
+#[derive(Clone, Copy)]
+enum CaptureMode {
+    Disabled,
+    Enabled,
+    Refused,
+}
+
+/// Same Scanner used for every path. Only the optional view broker differs.
+fn read_member(reader: impl Read, data: &[u8], mode: CaptureMode, needle: &str) -> Scan {
     let size = data.len() as u64;
     let mut traced = TraceReader::new(reader, 10);
-    let result = if enabled {
+    let result = if matches!(mode, CaptureMode::Enabled) {
         let (plan, preview, pair) = plan_with_tickets(size, size);
         let mut capture = CaptureReader::new(&mut traced, plan, REVISION);
         let result = scan_reader(&mut capture, needle, true, size).unwrap();
@@ -51,6 +59,17 @@ fn read_member(reader: impl Read, data: &[u8], enabled: bool, needle: &str) -> S
                 [&data[..5], &data[data.len() - 4..]]
             );
         }
+        result
+    } else if matches!(mode, CaptureMode::Refused) {
+        let (plan, _, _) = plan_with_tickets(size, size);
+        let budget = CaptureBudget::new(0);
+        let mut capture = CaptureReader::new_with_budget(&mut traced, plan, REVISION, &budget);
+        let result = scan_reader(&mut capture, needle, true, size).unwrap();
+        assert_eq!(
+            capture.finish_preview(REVISION).err(),
+            Some(CaptureError::Observer(Error::Limit(Budget::Retained)))
+        );
+        assert_eq!(budget.reserved(), 0);
         result
     } else {
         scan_reader(&mut traced, needle, true, size).unwrap()
@@ -79,13 +98,13 @@ fn tar_gzip(data: &[u8]) -> Vec<u8> {
     tar.into_inner().unwrap().finish().unwrap()
 }
 
-fn scan_tar_gzip(archive: &[u8], data: &[u8], enabled: bool, needle: &str) -> Scan {
+fn scan_tar_gzip(archive: &[u8], data: &[u8], mode: CaptureMode, needle: &str) -> Scan {
     let mut archive = Archive::new(GzDecoder::new(Cursor::new(archive)));
     let mut result = {
         let mut entries = archive.entries().unwrap();
         let mut entry = entries.next().unwrap().unwrap();
         assert_eq!(entry.size(), data.len() as u64);
-        read_member(&mut entry, data, enabled, needle)
+        read_member(&mut entry, data, mode, needle)
     };
     result.source_position = archive.into_inner().into_inner().position();
     result
@@ -102,24 +121,26 @@ fn zip_fixture(data: &[u8]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-fn scan_zip(archive: &[u8], data: &[u8], enabled: bool, needle: &str) -> Scan {
+fn scan_zip(archive: &[u8], data: &[u8], mode: CaptureMode, needle: &str) -> Scan {
     let mut archive = ZipArchive::new(Cursor::new(archive)).unwrap();
     let mut result = {
         let mut entry = archive.by_index(0).unwrap();
         assert_eq!(entry.size(), data.len() as u64);
-        read_member(&mut entry, data, enabled, needle)
+        read_member(&mut entry, data, mode, needle)
     };
     result.source_position = archive.into_inner().position();
     result
 }
 
-fn compare(data: &[u8], mut scan: impl FnMut(bool, &str) -> Scan) {
-    let early = scan(false, "needle");
-    assert_eq!(early, scan(true, "needle"));
+fn compare(data: &[u8], mut scan: impl FnMut(CaptureMode, &str) -> Scan) {
+    let early = scan(CaptureMode::Disabled, "needle");
+    assert_eq!(early, scan(CaptureMode::Enabled, "needle"));
+    assert_eq!(early, scan(CaptureMode::Refused, "needle"));
     assert_eq!(early.result.unwrap().line, 2);
     assert_eq!(early.decoded, 20);
-    let no_match = scan(false, "~impossible~");
-    assert_eq!(no_match, scan(true, "~impossible~"));
+    let no_match = scan(CaptureMode::Disabled, "~impossible~");
+    assert_eq!(no_match, scan(CaptureMode::Enabled, "~impossible~"));
+    assert_eq!(no_match, scan(CaptureMode::Refused, "~impossible~"));
     assert!(no_match.result.is_none());
     assert_eq!(no_match.decoded, data.len() as u64);
 }
@@ -128,8 +149,8 @@ fn compare(data: &[u8], mut scan: impl FnMut(bool, &str) -> Scan) {
 fn tar_gzip_member_uses_identical_decoder_reads() {
     let data = fixture();
     let archive = tar_gzip(&data);
-    compare(&data, |enabled, needle| {
-        scan_tar_gzip(&archive, &data, enabled, needle)
+    compare(&data, |mode, needle| {
+        scan_tar_gzip(&archive, &data, mode, needle)
     });
 }
 
@@ -137,7 +158,7 @@ fn tar_gzip_member_uses_identical_decoder_reads() {
 fn zip_deflated_member_uses_identical_decoder_reads() {
     let data = fixture();
     let archive = zip_fixture(&data);
-    compare(&data, |enabled, needle| {
-        scan_zip(&archive, &data, enabled, needle)
+    compare(&data, |mode, needle| {
+        scan_zip(&archive, &data, mode, needle)
     });
 }

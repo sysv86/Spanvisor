@@ -42,7 +42,7 @@ fn gzip_primary_has_identical_read_calls_with_or_without_observers() -> Result<(
                         }
                     }
                 }
-                Some(plan.begin()?)
+                Some(plan)
             } else {
                 None
             };
@@ -148,5 +148,48 @@ fn native_parallel_probes_match_serial_results_and_decode_cost() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn checked_real_decoder_with_shared_budget_refusal_keeps_the_read_trace() -> Result<()> {
+    use spanvisor::{Budget, CaptureBudget, CaptureError};
+    let budget = CaptureBudget::new(32);
+    let request = || -> Result<_> {
+        let mut plan = Plan::new(REV, LENGTH, Goal::Check, Limits::default())?;
+        let (lo, hi) = FILES[0];
+        plan.member(0, lo..hi)?;
+        let grant = plan.grant(0, 0..32, Need::Checked)?;
+        let ticket = plan.request(&[grant.window(0..32)?])?;
+        Ok((plan, ticket))
+    };
+    let (plan_a, ticket_a) = request()?;
+    let mut source_a = GzDecoder::new(SAMPLE);
+    let mut observed_a = CaptureReader::new_with_budget(&mut source_a, plan_a, REV, &budget);
+    let calls_a = primary_read(&mut observed_a, LENGTH, true)?;
+    let delivery_a = observed_a.finish_checked(REV, Verdict::Passed)?;
+    assert_eq!(delivery_a.open(ticket_a)?[0].len(), 32);
+    assert_eq!(budget.reserved(), 32);
+
+    // While the first delivery holds its capture, the second observes no data
+    // but finishes the same decoder verification loop with the same costs.
+    let (plan_b, _) = request()?;
+    let mut source_b = GzDecoder::new(SAMPLE);
+    let mut observed_b = CaptureReader::new_with_budget(&mut source_b, plan_b, REV, &budget);
+    assert_eq!(primary_read(&mut observed_b, LENGTH, true)?, calls_a);
+    assert_eq!(
+        observed_b.finish_checked(REV, Verdict::Passed).err(),
+        Some(CaptureError::Observer(Error::Limit(Budget::Retained)))
+    );
+    assert_eq!(source_a.get_ref().len(), source_b.get_ref().len());
+    assert_eq!(budget.reserved(), 32);
+    drop(delivery_a);
+    assert_eq!(budget.reserved(), 0);
+    Ok(())
+}
+
+#[test]
+fn portable_runtime_contract_handles_early_stop_and_shared_quota() -> Result<()> {
+    assert!(portability_contract()?);
     Ok(())
 }

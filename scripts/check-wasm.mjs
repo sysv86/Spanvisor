@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 const path = process.argv[2] ?? new URL('../lab/target/wasm32-unknown-unknown/web/spanvisor_web.wasm', import.meta.url);
 const { instance } = await WebAssembly.instantiate(await readFile(path), {});
 const wasm = instance.exports;
+assert.equal(wasm.spanvisor_contract_probe(), 1, "early stop + serial fallback + shared budget");
 function run(end, cap, mode) {
     const length = wasm.spanvisor_demo(end, cap, mode);
     assert.ok(length > 0 && length < 4096);

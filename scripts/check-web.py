@@ -13,6 +13,7 @@ with sync_playwright() as api:
         p.on("pageerror", lambda error: errors.append(str(error)))
         p.goto((Path(__file__).resolve().parents[1] / "Spanvisor.html").as_uri())
         p.wait_for_function("document.getElementById('state').textContent === 'Rust / WASM'", timeout=6000)
+        assert p.evaluate("wasm.spanvisor_contract_probe()") == 1
         def content(selector):
             return p.locator(selector).inner_text()
         assert content("#charset") == "windows-1251", content("#charset")

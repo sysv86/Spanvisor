@@ -48,7 +48,7 @@ pub fn zip_member(snapshot: &[u8], index: usize) -> Result<ZipReport> {
     let shape = plan.grant(index as u64, b.clone(), Need::Checked)?;
     let kind = plan.request(&[sniff.window(a)?])?;
     let size = plan.request(&[shape.window(b)?])?;
-    let (out, calls) = drive(&mut file, len, true, Some(plan.begin()?))?;
+    let (out, calls) = drive(&mut file, len, true, Some(plan))?;
     let out = out.ok_or("missing capture")?;
     Ok(ZipReport {
         cost: out.cost(),

@@ -5,7 +5,8 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use file_format::FileFormat;
 use flate2::bufread::GzDecoder;
 use spanvisor::{
-    Cost, Delivery, Error, Goal, Limits, Need, ParallelJobError, ParallelLimits, Plan, Tap, Verdict,
+    CaptureReader, Cost, Delivery, Error, Goal, Limits, Need, ParallelJobError, ParallelLimits,
+    Plan, Verdict,
 };
 use std::io::{self, Read};
 
@@ -53,8 +54,25 @@ fn drive(
     reader: &mut impl Read,
     length: u64,
     check: bool,
-    mut tap: Option<Tap>,
+    plan: Option<Plan>,
 ) -> Result<(Option<Delivery>, usize)> {
+    if let Some(plan) = plan {
+        let mut observed = CaptureReader::new(reader, plan, REV);
+        let calls = primary_read(&mut observed, length, check)?;
+        let delivery = if check {
+            observed.finish_checked(REV, Verdict::Passed)?
+        } else {
+            observed.finish_preview(REV)?
+        };
+        Ok((Some(delivery), calls))
+    } else {
+        Ok((None, primary_read(reader, length, check)?))
+    }
+}
+
+// This is the whole pre-existing primary read/verification loop. It knows
+// nothing about tickets, observer admission, or the capture budget.
+fn primary_read(reader: &mut impl Read, length: u64, check: bool) -> Result<usize> {
     let mut buf = [0u8; 1024];
     let mut position = 0;
     let mut calls = 0;
@@ -65,25 +83,17 @@ fn drive(
         if n == 0 {
             return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
         }
-        if let Some(t) = &mut tap {
-            t.push(REV, position, &buf[..n])?;
-        }
         position += n as u64;
     }
     if check {
-        // Part of the original verify operation, even with no observers.
-        // Reading to EOF makes the ZIP/gzip decoder finalize its own CRC.
+        // The decoder's existing EOF read finalizes its own integrity check.
+        // Spanvisor never performs or requests it.
         calls += 1;
         if reader.read(&mut buf[..1])? != 0 {
             return Err("decoder exceeded its declared length".into());
         }
     }
-    let verdict = if check {
-        Verdict::Passed
-    } else {
-        Verdict::Unchecked
-    };
-    Ok((tap.map(|t| t.finish(REV, verdict)).transpose()?, calls))
+    Ok(calls)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -147,7 +157,7 @@ pub fn demo_with_workers(
         &mut decoder,
         prefix.unwrap_or(LENGTH),
         prefix.is_none(),
-        Some(plan.begin()?),
+        Some(plan),
     )?;
     if prefix.is_none() && !decoder.into_inner().is_empty() {
         return Err("unexpected trailing input".into());
@@ -230,3 +240,45 @@ pub use zip_host::{ZipReport, zip_member};
 
 #[cfg(test)]
 mod tests;
+
+/// Portable contract probe for the built-in browser fixture. It exercises
+/// bounded scheduling, an early stop and a late ticket without any host I/O.
+pub fn portability_contract() -> Result<bool> {
+    use spanvisor::{CaptureBudget, ParallelError};
+    let budget = CaptureBudget::new(4);
+    let mut plan = Plan::new(REV, 8, Goal::Prefix(8), Limits::default())?;
+    plan.member(0, 0..8)?;
+    let grant = plan.grant(0, 0..8, Need::Preview)?;
+    let a = plan.request(&[grant.window(0..2)?])?;
+    let b = plan.request(&[grant.window(6..8)?])?;
+    let c = plan.request(&[grant.window(0..2)?])?;
+    let d = plan.request(&[grant.window(6..8)?])?;
+    let mut tap = plan.begin_with_budget(&budget)?;
+    tap.push(REV, 0, b"abc")?;
+    let delivery = tap.stop_preview(REV)?;
+    let want = [Ok(2), Err(ParallelJobError::Delivery(Error::NotReached))];
+    let parallel = delivery.process_parallel(
+        vec![a, b],
+        ParallelLimits {
+            workers: 2,
+            jobs: 2,
+        },
+        |views| views[0].len(),
+    );
+    let parallel_ok = if cfg!(target_family = "wasm") {
+        parallel == Err(ParallelError::Unsupported)
+    } else {
+        parallel? == want
+    };
+    let serial = delivery.process_parallel(
+        vec![c, d],
+        ParallelLimits {
+            workers: 1,
+            jobs: 2,
+        },
+        |views| views[0].len(),
+    )?;
+    let held = budget.reserved() == 4 && delivery.cost().decoded == 3;
+    drop(delivery);
+    Ok(parallel_ok && serial == want && held && budget.reserved() == 0)
+}

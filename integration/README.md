@@ -19,7 +19,8 @@ exact Scanner source from the requested Git commit into a temporary directory
 and removes it afterwards. It never builds or opens an Android application.
 
 The scanner tests compare each original read request and return size, search
-results and stop positions with and without a Spanvisor observer. Generated
+results and stop positions with and without a Spanvisor observer, including
+when the shared payload budget refuses capture. Generated
 archive tests additionally compare the compressed source's final position.
 For the 128 KiB text fixture, the first match stops after 20 decoded bytes in
 both paths; a missing match consumes the primary search's complete member.
@@ -59,8 +60,8 @@ In an application integrating the library:
    Parse or inspect the exact windows, optionally via
    `Delivery::process_parallel`. Treat content as untrusted even when
    integrity passes. The adapter never reports an integrity verdict for
-   a preview; a full archive verification requires its own host-controlled
-   check and `Goal::Check`.
+   a preview; full archive verification uses its own host-controlled check,
+   `Goal::Check`, and `finish_checked` only after that check passes.
 
 For example, using the existing production `scan_reader` on a reader already
 authorized by the host:

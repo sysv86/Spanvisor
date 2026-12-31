@@ -60,3 +60,9 @@ pub extern "C" fn spanvisor_result_byte(index: u32) -> u32 {
             .unwrap_or_default() as u32
     })
 }
+
+// SAFETY: standalone module owns this uniquely prefixed scalar export.
+#[unsafe(no_mangle)]
+pub extern "C" fn spanvisor_contract_probe() -> u32 {
+    u32::from(spanvisor_lab::portability_contract().unwrap_or(false))
+}
