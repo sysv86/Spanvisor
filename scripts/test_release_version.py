@@ -38,6 +38,7 @@ class ReleaseTrain(unittest.TestCase):
     def test_detects_drift_and_private_publishability(self):
         required = ["Cargo.toml", "Cargo.lock", "lab/Cargo.toml", "lab/Cargo.lock", "lab/web/Cargo.toml", "README.md", "CHANGELOG.md"]
         for relative, old, new in [
+            ("Cargo.toml", "github.com/sysv86/Spanvisor", "github.com/kerneldroid/Spanvisor"),
             ("lab/Cargo.lock", "name = \"spanvisor\"", "name = \"wrong\""),
             ("lab/Cargo.toml", "publish = false", "publish = true"),
             ("README.md", 'spanvisor = "=', 'spanvisor = "'),

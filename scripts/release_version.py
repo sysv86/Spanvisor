@@ -59,6 +59,8 @@ def check_repo(root: Path, tag: str | None = None) -> Version:
     manifest = read_toml(root / "Cargo.toml")["package"]
     if manifest["name"] != "spanvisor":
         raise ValueError("unexpected public crate name")
+    if manifest.get("repository") != "https://github.com/sysv86/Spanvisor":
+        raise ValueError("unexpected public repository; use the sysv86 organization")
     version = Version.parse(manifest["version"])
     expected = str(version)
     for relative, name in [("lab/Cargo.toml", "spanvisor-lab"), ("lab/web/Cargo.toml", "spanvisor-web")]:
