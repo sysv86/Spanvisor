@@ -6,7 +6,7 @@ interoperability suite are not part of the published library package.
 
 | Check | Result |
 | --- | --- |
-| Core tests (14 contracts, 7 parallel, 7 reader) | 28 passed in debug and release |
+| Core tests (14 contracts, 7 parallel, 9 reader) | 30 passed in debug and release |
 | Rustdoc examples | 4 passed in debug and release |
 | Deterministic differential range cases | 2,048, part of the contract tests |
 | Lab: real compressed fixtures and native/serial equivalence | 8 passed in debug and release |

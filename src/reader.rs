@@ -5,7 +5,7 @@
 
 use crate::{Delivery, Error, Plan, Tap};
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, IoSliceMut, Read};
 
 /// Failure of optional capture never changes the primary reader's result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,9 +40,10 @@ impl std::error::Error for CaptureError {
 
 /// Transparently observes reads already requested by the host.
 ///
-/// This adapter is for successful, unchecked prefix previews only. It has no
-/// reader of its own: every call is delegated to the host-supplied reader
-/// exactly once. Capture failure never alters the primary read result.
+/// This adapter is for successful, unchecked prefix previews only. Each
+/// `read` or `read_vectored` call delegates to the host-supplied reader
+/// exactly once. Other `Read` helpers use the standard trait defaults.
+/// Capture failure never alters the underlying read result.
 /// The trusted host must retain its existing source, cancellation and archive
 /// safety checks and call [Self::finish_preview] only on a confirmed success.
 ///
@@ -113,6 +114,33 @@ impl<R: Read> CaptureReader<R> {
             self.failure = Some(error);
         }
     }
+
+    fn observe(&mut self, bytes: &[u8]) {
+        let Some(next) = self.position.checked_add(bytes.len() as u64) else {
+            self.invalidate(CaptureError::LengthOverflow);
+            return;
+        };
+        if let Some(tap) = &mut self.capture
+            && let Err(error) = tap.push(self.revision, self.position, bytes)
+        {
+            self.invalidate(CaptureError::Observer(error));
+        }
+        self.position = next;
+    }
+
+    fn check_count(&mut self, read: usize, capacity: usize) -> bool {
+        if read > capacity {
+            self.invalidate(CaptureError::InvalidReadCount);
+            false
+        } else if read == 0 {
+            if capacity != 0 && self.position < self.expected_prefix {
+                self.invalidate(CaptureError::UnexpectedEof);
+            }
+            false
+        } else {
+            true
+        }
+    }
 }
 
 impl<R: Read> Read for CaptureReader<R> {
@@ -125,28 +153,36 @@ impl<R: Read> Read for CaptureReader<R> {
                 return Err(error);
             }
         };
-        if read == 0 {
-            if !buffer.is_empty() && self.position < self.expected_prefix {
-                self.invalidate(CaptureError::UnexpectedEof);
+        if self.check_count(read, buffer.len()) {
+            self.observe(&buffer[..read]);
+        }
+        Ok(read)
+    }
+
+    fn read_vectored(&mut self, buffers: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+        let read = match self.reader.read_vectored(buffers) {
+            Ok(read) => read,
+            Err(error) => {
+                self.invalidate(CaptureError::ReadFailed);
+                return Err(error);
             }
-            return Ok(read);
-        }
-        if read > buffer.len() {
-            // Preserve the original return value, even for a broken Read
-            // implementation. Do not slice using an invalid count.
-            self.invalidate(CaptureError::InvalidReadCount);
-            return Ok(read);
-        }
-        let Some(next) = self.position.checked_add(read as u64) else {
-            self.invalidate(CaptureError::LengthOverflow);
-            return Ok(read);
         };
-        if let Some(tap) = &mut self.capture
-            && let Err(error) = tap.push(self.revision, self.position, &buffer[..read])
-        {
-            self.invalidate(CaptureError::Observer(error));
+        let capacity = buffers
+            .iter()
+            .fold(0usize, |total, buffer| total.saturating_add(buffer.len()));
+        if self.check_count(read, capacity) {
+            let mut remaining = read;
+            for buffer in buffers {
+                let len = remaining.min(buffer.len());
+                if len > 0 {
+                    self.observe(&buffer[..len]);
+                    remaining -= len;
+                }
+                if remaining == 0 {
+                    break;
+                }
+            }
         }
-        self.position = next;
         Ok(read)
     }
 }

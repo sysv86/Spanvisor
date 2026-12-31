@@ -115,3 +115,63 @@ fn preview_adapter_cannot_attest_checked_delivery() {
         Some(CaptureError::Observer(Error::Integrity))
     );
 }
+
+#[test]
+fn vectored_reads_preserve_original_call_and_contiguous_capture() {
+    use std::io::IoSliceMut;
+    struct Vectored {
+        calls: usize,
+    }
+    impl Read for Vectored {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            panic!("scalar fallback")
+        }
+        fn read_vectored(&mut self, buffers: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+            self.calls += 1;
+            buffers[0][0] = b'a';
+            buffers[2][..2].copy_from_slice(b"bc");
+            Ok(3)
+        }
+    }
+    let (plan, ticket) = preview(8, 8);
+    let mut source = Vectored { calls: 0 };
+    let mut observed = CaptureReader::new(&mut source, plan, 7);
+    let mut left = [0; 1];
+    let mut right = [0; 5];
+    let mut empty = [];
+    let mut vectors = [
+        IoSliceMut::new(&mut left),
+        IoSliceMut::new(&mut empty),
+        IoSliceMut::new(&mut right),
+    ];
+    assert_eq!(observed.read_vectored(&mut vectors).unwrap(), 3);
+    let result = observed.finish_preview(7).unwrap();
+    assert_eq!(result.open(ticket).unwrap(), [b"ab"]);
+    assert_eq!(result.cost().decoded, 3);
+    assert_eq!(source.calls, 1);
+    assert_eq!(&right[..2], b"bc");
+}
+
+#[test]
+fn invalid_vectored_count_invalidates_without_altering_result() {
+    use std::io::IoSliceMut;
+    struct Invalid;
+    impl Read for Invalid {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            unreachable!()
+        }
+        fn read_vectored(&mut self, _: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+            Ok(100)
+        }
+    }
+    let (plan, _) = preview(8, 8);
+    let mut observed = CaptureReader::new(Invalid, plan, 7);
+    let mut a = [0; 2];
+    let mut b = [0; 3];
+    let mut vectors = [IoSliceMut::new(&mut a), IoSliceMut::new(&mut b)];
+    assert_eq!(observed.read_vectored(&mut vectors).unwrap(), 100);
+    assert_eq!(
+        observed.finish_preview(7).err(),
+        Some(CaptureError::InvalidReadCount)
+    );
+}
