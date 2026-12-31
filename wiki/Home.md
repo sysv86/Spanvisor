@@ -10,3 +10,6 @@ Documentation is versioned with the source so a tag and its API guide stay in sy
 - [Release notes](../CHANGELOG.md): changes and beta compatibility status.
 
 - [Validation and measurements](../docs/validation.md)
+
+- [Shared budgets and checked passes](../docs/checked.md)
+- [Versioning and release policy](../docs/releases.md)

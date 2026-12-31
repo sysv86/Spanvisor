@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export RUSTDOCFLAGS="-D warnings"
+python3 scripts/release_version.py check
+python3 -m unittest discover -s scripts -p 'test_release_version.py'
 rustc -Vv
 cargo fmt --all --check
 rustfmt --edition 2024 --check integration/*.rs

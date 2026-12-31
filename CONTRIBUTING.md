@@ -18,6 +18,8 @@ cargo run --example parallel --locked --offline
 
 On Unix, `bash scripts/check.sh --core` runs the same core checks; omit `--core` to exercise the independent lab (which downloads its locked dependencies on a fresh machine). Run `bash scripts/karchiver.sh /path/to/KArchiver` for the local integration harness against a checkout you are authorized to use. Set `SPANVISOR_TEST_ARCHIVES=1` to include the optional laboratory ZIP and TAR.GZ integration cases via its `karchiver-interop` feature. The manually triggered integration workflow also accepts an exact upstream commit. This is not a physical-device test. Do not include output logs containing paths or other personal data in public patches.
 
+See [the versioning policy](docs/releases.md) for the release train and run `python3 scripts/release_version.py check` before proposing a version. The core is tested against MSRV 1.88 and the pinned development toolchain.
+
 For packaging, make sure the working tree is clean, then run:
 
 ```sh

@@ -32,6 +32,16 @@ jobs:
       - run: cargo doc --no-deps --locked --offline
       - run: cargo run --example pass --locked --offline
       - run: cargo run --example parallel --locked --offline
+  msrv:
+    name: Minimum supported Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: cargo +1.88.0 test --locked --offline
   cross:
     name: Cross-compile (${{ matrix.target }})
     runs-on: ubuntu-latest
@@ -54,6 +64,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - run: python3 scripts/release_version.py check
+      - run: python3 -m unittest discover -s scripts -p test_release_version.py
       - run: cargo package --locked --offline
       - run: python3 scripts/check-package.py
       - name: Test the packaged library in isolation
@@ -74,3 +86,4 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: python3 scripts/build-web.py
       - run: node scripts/check-wasm.mjs
+      - run: bash scripts/check-browser.sh
