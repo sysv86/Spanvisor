@@ -1,0 +1,18 @@
+[package]
+name = "spanvisor"
+version = "0.1.0-beta.1"
+edition = "2024"
+rust-version = "1.101"
+description = "Bounded, passive byte-range sharing for host-owned decoded streams"
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/kerneldroid/Spanvisor"
+documentation = "https://docs.rs/spanvisor"
+keywords = ["archive", "streaming", "byte-range", "bounded"]
+categories = ["data-structures", "compression"]
+publish = ["crates-io"]
+include = ["/src/**", "/tests/**", "/examples/**", "/docs/**", "/wiki/**", "/README.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/LICENSE", "/NOTICE", "/Cargo.lock", "/Cargo.toml"]
+
+[package.metadata.docs.rs]
+default-target = "x86_64-unknown-linux-gnu"
+targets = ["aarch64-linux-android", "x86_64-linux-android", "wasm32-unknown-unknown", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]

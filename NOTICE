@@ -1,0 +1,6 @@
+Spanvisor
+Original source and documentation are licensed under Apache-2.0.
+No KArchiver source code is redistributed in the published crate.
+The optional interoperability harness reads a local checkout selected by its operator.
+Optional laboratory fixtures contain generated data, not real user archives.
+Independent laboratory dependencies retain their respective licenses; see their Cargo.lock and upstream license files. The core library has no third-party Cargo dependencies.
